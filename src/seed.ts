@@ -2,6 +2,7 @@ import { aplicarAltaLaSala } from './migraciones/laSala';
 import { corregirClub25DeMayo } from './migraciones/club25DeMayo';
 import { corregirWOTresCero } from './migraciones/woTresCero';
 import { reubicarGanadoresReduccion } from './migraciones/reduccionSegunda';
+import { corregirCrucesMasterNac2027 } from './migraciones/masterEspejoNac2027';
 import { sincronizarPuntosCircuito } from './services/puntosCircuito';
 import { calcularYGuardarAcumulado } from './routes/rankingAcumulado';
 import { PrismaClient } from '@prisma/client';
@@ -316,6 +317,9 @@ async function main() {
 
   // 15/11: W.O. = 3-0 / 180 en cruces (2-0 / 120 en series). Corrige reglamentos y el Circuito 2 del torneo 30 antes de recalcular.
   try { await corregirWOTresCero(); } catch (e) { console.error('⚠️  Correccion de W.O. fallo (se ignora):', e); }
+
+  // 28/11: cruces de Master Nacional en espejo (Master 1 vs ganador del cruce con Primera Nacional del puesto 32, etc.).
+  try { await corregirCrucesMasterNac2027(); } catch (e) { console.error('⚠️  Correccion de cruces de Master fallo (se ignora):', e); }
 
   // 17/10: nueva regla de puntos del ranking (puntos por espera + resultados). Deja RankingEntry.points calculado
   // desde los partidos en los circuitos departamentales de torneos activos. Idempotente (no suma, reemplaza).

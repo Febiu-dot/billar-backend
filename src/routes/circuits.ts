@@ -599,7 +599,7 @@ router.get('/:id/preview', async (req: Request, res: Response) => {
       });
       const crucesMaster = Array.from({ length: 16 }, (_, i) => {
         const m = master[i];
-        return { cruce: i + 1, a: m ? pn(m) : `Máster #${i + 1}`, b: `Gan. cruce PN ${16 - i}` };
+        return { cruce: i + 1, a: m ? pn(m) : `Máster #${i + 1}`, b: `Gan. cruce PN ${i + 1}` };
       });
       return res.json({
         config,
@@ -898,6 +898,9 @@ router.post('/:id/generate', async (req: Request, res: Response) => {
         matchesCreados.push(...generarCuadroFinal8(faseMaster.id, [...master, ...slotsSegundaDirecto] as any[], RULESET_CRUCES));
       } else {
         const slotsPrimera = Array.from({ length: numClasifPrimera }, (_, i) => ({ id: null, slot: `Clasificado Primera #${i + 1}` }));
+        // Formato nacional 2027: espejo con Primera Nacional. El cruce PN k es el del puesto 33-k (el 1 es el del 32),
+        // asi que el Master k cruza con el ganador del cruce PN k (Master 1 vs el del 32, Master 16 vs el del 17).
+        if (esNac2027) slotsPrimera.reverse();
         const jugConSlots = [...master, ...slotsPrimera] as any[];
         const cuadroMatches = generarCuadroFinal(faseMaster.id, jugConSlots, RULESET_CRUCES);
         matchesCreados.push(...cuadroMatches);
