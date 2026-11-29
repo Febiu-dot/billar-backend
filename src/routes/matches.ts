@@ -1888,22 +1888,4 @@ router.post('/auto-assign', authenticate, requireRole('admin'), async (req: Auth
   res.json(match);
 });
 
-// DIAGNOSTICO UNICO (29/11/2026): jugadores con partidos cuyo club esta vacio o no figura en la lista de apocopes. Solo lee y registra.
-setTimeout(async () => {
-  try {
-    const lista = ['CAPOLAVORO', 'FERIA FRANCA', 'YATAY', 'CABRERA', 'MODEL CENTER', 'NUEVO MALVIN', 'SPORTING UNION', 'CENTENARIO', 'CASA DEL BILLAR', 'PIEDRA HONDA', 'LA SALA'];
-    const ms = await prisma.match.findMany({ select: { playerAId: true, playerBId: true } });
-    const ids = new Set<number>(); ms.forEach((m: any) => { if (m.playerAId) ids.add(m.playerAId); if (m.playerBId) ids.add(m.playerBId); });
-    const jug = await prisma.player.findMany({ where: { id: { in: [...ids] } }, select: { id: true, firstName: true, lastName: true, club: true } });
-    const sin: any[] = jug.filter((j: any) => !j.club || !String(j.club).trim());
-    const otros: any[] = jug.filter((j: any) => j.club && String(j.club).trim() && !lista.includes(String(j.club).toUpperCase()));
-    console.log(`[diag-club] jugadores con partidos: ${jug.length} | sin club: ${sin.length} | club no reconocido: ${otros.length}`);
-    const cuenta = new Map<string, number>(); otros.forEach((j: any) => cuenta.set(j.club, (cuenta.get(j.club) ?? 0) + 1));
-    console.log(`[diag-club] clubes no reconocidos: ${[...cuenta.entries()].map(([c, n]) => `"${c}"x${n}`).join(' ; ') || 'ninguno'}`);
-    const nom = (j: any) => `${j.firstName} ${j.lastName}`;
-    for (let i = 0; i < sin.length; i += 25) console.log(`[diag-club] sin club ${i / 25 + 1}: ${sin.slice(i, i + 25).map(nom).join(' | ')}`);
-    for (let i = 0; i < otros.length; i += 25) console.log(`[diag-club] no reconocido ${i / 25 + 1}: ${otros.slice(i, i + 25).map((j: any) => `${nom(j)} [${j.club}]`).join(' | ')}`);
-  } catch (e: any) { console.error('[diag-club] fallo:', e.message); }
-}, 12000);
-
 export default router;
