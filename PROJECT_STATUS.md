@@ -444,3 +444,8 @@ Circuito 43 («CIRCUITOS FEBIU 2026-27», primer circuito, esquema `nacional-202
 ## 30/11/2026 — Cierre del día
 - Sin cambios de backend hoy. Se usa `GET /publicaciones-publicas` (campos id, tournamentId, tipoFase, titulo, torneo, circuito, updatedAt) para mostrar el cruce final en la web.
 - Pendientes: Capolavoro mesa 1 (volver al código fijo UCcwqpq500pvilJonx6Ke5aQ) y mesa 2 sin canal propio; cargar teléfonos de sedes.
+
+## 30/11/2026 (noche) — Ranking del circuito distinto a la publicación (circuito 43)
+- **Síntoma:** el menú «Ranking del circuito» (`GET /rankings/final`) y la publicación «Ranking del Circuito» (`GET /publicaciones/43/ranking`, que lee `RankingEntry`) mostraban distinto orden y distintos sets/tantos para quienes jugaron los cruces 64→32 y 32→16. Los puntos coincidían.
+- **Causa:** la rama departamental de `GET /rankings/final` y de `POST /rankings/guardar-final` no contaba los partidos `cruce64-N` / `cruce32-N` (formato nacional 2027) en sets/tantos. `sincronizarPuntosCircuito` sí, así que la publicación era la correcta.
+- **Fix:** ambas rutas suman sets y tantos de `cruce(64|32)-N`. La corrección Maximiliano González vs Poggi (ganó Poggi 3-1) ya estaba bien reflejada.

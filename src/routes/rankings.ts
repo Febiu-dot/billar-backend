@@ -518,6 +518,13 @@ router.get('/final', async (req, res: Response) => {
       addSetsAndTantos(match.playerBId, match, false);
     }
 
+    // ── Formato nacional 2027: cruces 64→32 y 32→16 (los puntos salen de puntosCircuito.ts) ──
+    for (const match of allMatches) {
+      if (!match.serieId || !/^cruce(64|32)-\d+$/.test(match.serieId)) continue;
+      addSetsAndTantos(match.playerAId, match, true);
+      addSetsAndTantos(match.playerBId, match, false);
+    }
+
     // ── Cruces Primera: 5/1 ───────────────────────────────────────────
     for (const match of allMatches) {
       if (match.phase.type !== 'primera') continue;
@@ -721,6 +728,13 @@ router.post('/guardar-final/:circuitId', authenticate, requireRole('admin'), asy
       for (const match of allMatches) {
         if (!match.serieId) continue;
         if (!match.serieId.includes('reduccion') && !match.serieId.includes('repechaje')) continue;
+        addSetsAndTantos(match.playerAId, match, true);
+        addSetsAndTantos(match.playerBId, match, false);
+      }
+
+      // Formato nacional 2027: cruces 64→32 y 32→16 (los puntos salen de puntosCircuito.ts)
+      for (const match of allMatches) {
+        if (!match.serieId || !/^cruce(64|32)-\d+$/.test(match.serieId)) continue;
         addSetsAndTantos(match.playerAId, match, true);
         addSetsAndTantos(match.playerBId, match, false);
       }
