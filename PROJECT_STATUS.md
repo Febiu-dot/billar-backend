@@ -435,3 +435,8 @@ Circuito 43 («CIRCUITOS FEBIU 2026-27», primer circuito, esquema `nacional-202
   - Backend: `jugadorInfo` y `mkBracketMatch` devuelven además `clubNombre` (nombre completo del club) además de `club` (abreviatura, `CLUB_ABREV`).
 - **Borradores fuera del sistema** (Excel para delegados): Series_Clasificatorio_Circuito1 (jueves 26 y viernes 27, orden fecha/hora/club y otra versión por sala). Series 1 y 2 con 3 jugadores + LIBRE; series 8, 17 y 18 sin mesa asignada para la 2.ª partida.
 - Pendiente opcional: corregir tildes del jugador «Zàrate, Hèctor» en la ficha.
+
+## Cambios 29/11/2026 - Ausentes en toda la serie
+- **Series** (`services/puntosCircuito.ts`, `ausentesEnSerie`): el jugador que no se presentó a NINGUNO de sus partidos de la serie (todos perdidos por W.O., sin contar los del LIBRE) queda con 0 puntos de serie (antes recibía 2 como 4.º). Si jugó al menos un partido conserva los puntos de su puesto. En doble W.O., el que el juez hace avanzar cuenta como presente. Rige desde el circuito 43 (`PRIMER_CIRCUITO_AUSENTE_SERIE`); los anteriores no cambian.
+- **Cruces**: el que pierde por W.O. no suma el punto de presencia (0 en vez de 1); conserva los puntos de serie y de espera que ya tenía. (Ya estaba así en el cálculo; se deja documentado.)
+- Al arrancar el backend (`seed.ts`) se recalculan los puntos de los circuitos de torneos activos, así que el circuito 43 queda corregido con el deploy.

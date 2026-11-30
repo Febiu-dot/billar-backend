@@ -14,6 +14,9 @@
 // IMPORTANTE: los puntos se CALCULAN desde cero a partir de los partidos (no se suman de a poco).
 // Asi nunca se duplican, aunque se cargue, corrija o recalcule un resultado.
 // W.O.: el ganador por W.O. suma los puntos de ganador; el ausente no suma (18/10).
+// Ausente en toda la serie (29/11/2026, desde el circuito 43): quien no se presento a NINGUNO de sus partidos de la serie
+//   (perdio todos por W.O.) queda con 0 puntos de serie. Si jugo al menos uno, conserva los puntos de su puesto.
+// Cruces: el que pierde por W.O. no suma el punto de presencia (0 en vez de 1), pero conserva lo que ya habia sumado antes.
 //
 // Nacional / Panamericano NO usan esta regla (conservan su calculo propio).
 
@@ -61,8 +64,31 @@ export function esConfigNacional(config: any): boolean {
 
 export interface PuntosJugador { resultados: number; espera: number; total: number; setsEspera: number; tantosEspera: number; }
 
+// Primer circuito (por id) en el que rige la regla de ausente en toda la serie = 0 puntos. Los anteriores no se tocan.
+export const PRIMER_CIRCUITO_AUSENTE_SERIE = 43;
+
+// Jugadores que no se presentaron a ninguno de sus partidos de la serie: todos sus partidos (sin contar los del LIBRE)
+// terminaron por W.O. sin que el sea el ganador. En doble W.O., el que el juez hace avanzar cuenta como presente.
+export function ausentesEnSerie(ms: any[]): Set<number> {
+  const esLibre = (m: any) => m.playerA?.dni === LIBRE_DNI || m.playerB?.dni === LIBRE_DNI;
+  const presente: Set<number> = new Set();
+  const ausente: Set<number> = new Set();
+  for (const m of ms) {
+    if (esLibre(m) || !m.result) continue;
+    for (const pid of [m.playerAId, m.playerBId] as (number | null)[]) {
+      if (!pid) continue;
+      if (m.result.isWO && m.result.winnerId !== pid) ausente.add(pid);
+      else presente.add(pid);
+    }
+  }
+  const out: Set<number> = new Set();
+  for (const pid of ausente) if (!presente.has(pid)) out.add(pid);
+  return out;
+}
+
 // Puntos por resultados. `matches` = partidos finalizados/wo del circuito, con `result` y `phase`.
-export function puntosPorResultados(matches: any[]): Map<number, number> {
+export function puntosPorResultados(matches: any[], circuitId?: number | null): Map<number, number> {
+  const reglaAusente = circuitId != null && circuitId >= PRIMER_CIRCUITO_AUSENTE_SERIE;
   const pts = new Map<number, number>();
   const add = (playerId: number | null | undefined, n: number) => {
     if (!playerId) return;
@@ -82,11 +108,13 @@ export function puntosPorResultados(matches: any[]): Map<number, number> {
     const p3 = ms.find((m: any) => m.round === base + 2);
     const p4 = ms.find((m: any) => m.round === base + 3);
     const p5 = ms.find((m: any) => m.round === base + 4);
-    if (p3?.result?.winnerId) add(p3.result.winnerId, 8);
-    if (p4?.result?.winnerId) add(perdedor(p4, p4.result.winnerId), 2);
+    const ausentes: Set<number> = reglaAusente ? ausentesEnSerie(ms) : new Set();
+    const addSerie = (pid: number | null | undefined, n: number) => { if (pid && !ausentes.has(pid)) add(pid, n); };
+    if (p3?.result?.winnerId) addSerie(p3.result.winnerId, 8);
+    if (p4?.result?.winnerId) addSerie(perdedor(p4, p4.result.winnerId), 2);
     if (p5?.result?.winnerId) {
-      add(p5.result.winnerId, 6);
-      add(perdedor(p5, p5.result.winnerId), 4);
+      addSerie(p5.result.winnerId, 6);
+      addSerie(perdedor(p5, p5.result.winnerId), 4);
     }
   }
 
@@ -221,7 +249,7 @@ export async function calcularPuntosCircuito(circuitId: number): Promise<Map<num
     .flatMap((f: any) => f.matches)
     .filter((m: any) => (m.status === 'finalizado' || m.status === 'wo') && m.result);
 
-  const res = puntosPorResultados(terminados);
+  const res = puntosPorResultados(terminados, circuitId);
   const esp = (circuit.configTorneo as any)?.esquema === 'nacional-2027' ? esperaPorJugadorNac2027(fases) : esperaPorJugador(fases, circuitId);
 
   const out = new Map<number, PuntosJugador>();
