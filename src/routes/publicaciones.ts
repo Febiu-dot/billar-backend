@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../services/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth';
 import { categoriasNacionalesDe } from './rankings';
+import { rankingCircuito, FilaRankingCircuito } from '../services/rankingCircuito';
 import { calcularRankingSeries, ordenarFilasRanking, compararFilas, promedioTantos, detallarSeriesIncompletas } from '../services/rankingSerie';
 
 const router = Router();
@@ -181,24 +182,19 @@ router.get('/:circuitId/:tipoFase', async (req, res: Response) => {
     const parteRanking = tipoFase === 'ranking-parte-1' ? 1 : tipoFase === 'ranking-parte-2' ? 2 : 0;
     const catRanking = /^ranking-cat-(master|primera|segunda|tercera)$/.exec(tipoFase)?.[1] ?? '';
     if (tipoFase === 'ranking' || tipoFase === 'ranking-final' || parteRanking || catRanking) {
-      let entries = await prisma.rankingEntry.findMany({
-        where: { circuitId, position: { not: null } },
-        include: { player: { include: { category: true } } },
-        orderBy: { position: 'asc' }
-      });
+      // Calculo unico del ranking del circuito: el mismo que el menu «Ranking del circuito» y «Guardar ranking».
+      let filas: FilaRankingCircuito[] = await rankingCircuito(circuitId);
+      const esDepartamental = !esNacional && !esPanamericano && configTorneoCircuito.tipo !== 'nacional';
 
-      if (entries.length === 0 && !esNacional) {
+      // Departamental sin nadie inscripto todavia: se muestra el ranking del circuito anterior (base de este circuito)
+      if (filas.length === 0 && !esNacional) {
         const prev = await prisma.circuit.findFirst({
           where: { tournamentId: circuit.tournamentId, order: circuit.order - 1 }
         });
-        if (prev) entries = await prisma.rankingEntry.findMany({
-          where: { circuitId: prev.id, position: { not: null } },
-          include: { player: { include: { category: true } } },
-          orderBy: { position: 'asc' }
-        });
+        if (prev) filas = await rankingCircuito(prev.id);
       }
 
-      if (entries.length === 0) {
+      if (filas.length === 0) {
         res.status(404).json({
           error: esNacional
             ? `No hay ranking para ${circuit.name}. El circuito aún no tiene datos cargados.`
@@ -207,40 +203,25 @@ router.get('/:circuitId/:tipoFase', async (req, res: Response) => {
         return;
       }
 
-      // Departamental: el orden sale de los puntos actuales (criterio oficial: puntos → dif. de sets → promedio de tantos),
-      // igual que el ranking del circuito. `position` solo se actualiza al guardar el ranking final, asi que quedaba desactualizado.
-      const esDepartamental = !esNacional && !esPanamericano && configTorneoCircuito.tipo !== 'nacional';
-      const ordenEnVivo = esDepartamental && entries.length > 0 && entries[0].circuitId === circuitId;
-      if (ordenEnVivo) {
-        entries = [...entries].sort((a: any, b: any) => {
-          if (b.points !== a.points) return b.points - a.points;
-          const dA = a.setsWon - a.setsLost, dB = b.setsWon - b.setsLost;
-          if (dB !== dA) return dB - dA;
-          const pA = a.pointsAgainst > 0 ? a.pointsFor / a.pointsAgainst : a.pointsFor > 0 ? 99999 : 0;
-          const pB = b.pointsAgainst > 0 ? b.pointsFor / b.pointsAgainst : b.pointsFor > 0 ? 99999 : 0;
-          return pB - pA;
-        });
-      }
-
       const catNac = esNacional ? await categoriasNacionalesDe(circuitId) : new Map<number, string>();
-      const jugadores = entries.map((e: any, idx: number) => ({
-        categoriaNacional: catNac.get(e.playerId) ?? null,
-        posicion: ordenEnVivo ? idx + 1 : (e.position ?? 0),
-        nombre: `${e.player.lastName}, ${e.player.firstName}`,
-        club: abrev(e.player.club),
-        pais: (e.player as any).pais ?? 'Uruguay', // ← NUEVO
-        puntos: e.points,
-        setsGanados: e.setsWon,
-        setsPerdidos: e.setsLost,
-        difSets: e.setsWon - e.setsLost, // ← NUEVO: diferencia de sets (criterio oficial)
-        tantos: e.pointsFor,
-        tantosContra: e.pointsAgainst,
-        promedio: e.pointsAgainst > 0 ? parseFloat((e.pointsFor / e.pointsAgainst).toFixed(2)) : (e.pointsFor > 0 ? 99.99 : 0), // ← NUEVO
+      const jugadores = filas.map((f: FilaRankingCircuito) => ({
+        categoriaNacional: catNac.get(f.playerId) ?? null,
+        posicion: f.posicion,
+        nombre: `${f.player.lastName}, ${f.player.firstName}`,
+        club: abrev(f.player.club),
+        pais: f.player.pais ?? 'Uruguay',
+        puntos: f.puntos,
+        setsGanados: f.setsGanados,
+        setsPerdidos: f.setsPerdidos,
+        difSets: f.setsGanados - f.setsPerdidos, // criterio oficial
+        tantos: f.tantos,
+        tantosContra: f.tantosContra,
+        promedio: f.tantosContra > 0 ? parseFloat((f.tantos / f.tantosContra).toFixed(2)) : (f.tantos > 0 ? 99.99 : 0),
         // Departamental: el color/seccion es el de la categoria INICIAL del jugador (las categorias
         // se reasignan recien al terminar el 4° circuito). Nacional/Panamericano: por posicion.
         seccion: esDepartamental
-          ? (SECCION_POR_CATEGORIA[String(e.player.category?.name ?? '').toLowerCase()] ?? getSeccion(ordenEnVivo ? idx + 1 : e.position))
-          : getSeccion(ordenEnVivo ? idx + 1 : e.position)
+          ? (SECCION_POR_CATEGORIA[String(f.player.category?.name ?? '').toLowerCase()] ?? getSeccion(f.posicion))
+          : getSeccion(f.posicion)
       }));
 
       // Partes: la lista larga se parte en dos mitades (por orden de ranking) para publicarla mas facil

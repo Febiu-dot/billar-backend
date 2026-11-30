@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../services/prisma';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth';
 import { calcularPuntosCircuito, sincronizarPuntosCircuito } from '../services/puntosCircuito';
+import { rankingCircuito, FilaRankingCircuito } from '../services/rankingCircuito';
 
 const router = Router();
 
@@ -379,207 +380,34 @@ router.put('/torneo/:phaseId/publicar', authenticate, requireRole('admin'), asyn
 router.get('/final', async (req, res: Response) => {
   try {
     const circuitId = req.query.circuitId ? Number(req.query.circuitId) : null;
-    const catNacional = await categoriasNacionalesDe(circuitId ?? 0);
     if (!circuitId) {
       res.status(400).json({ error: 'circuitId es requerido' });
       return;
     }
-
-    // ── Nacional: leer directamente de RankingEntry (ya calculado) ──────
-    const circuit = await prisma.circuit.findUnique({
-      where: { id: circuitId },
-      select: { configTorneo: true }
+    // Calculo unico del ranking del circuito (el mismo que usan la publicacion y "Guardar ranking")
+    const catNacional = await categoriasNacionalesDe(circuitId);
+    const filas = await rankingCircuito(circuitId);
+    const ranking = filas.map((f: FilaRankingCircuito) => {
+      const setsJugados = f.setsGanados + f.setsPerdidos;
+      const totalTantos = f.tantos + f.tantosContra;
+      return {
+        posicion:     f.posicion,
+        playerId:     f.playerId,
+        firstName:    f.player.firstName,
+        lastName:     f.player.lastName,
+        club:         f.player.club ?? '',
+        pais:         f.player.pais ?? 'Uruguay',
+        categoria:    catNacional.get(f.playerId) ?? f.player.category?.name,
+        puntos:       f.puntos,
+        setsGanados:  f.setsGanados,
+        setsJugados,
+        tantos:       f.tantos,
+        tantosContra: f.tantosContra,
+        promedio:     setsJugados > 0 ? parseFloat((f.tantos / setsJugados).toFixed(2)) : 0,
+        pctSets:      setsJugados > 0 ? parseFloat((f.setsGanados / setsJugados * 100).toFixed(1)) : 0,
+        pctTantos:    totalTantos > 0 ? parseFloat((f.tantos / totalTantos * 100).toFixed(1)) : 0,
+      };
     });
-    const configTorneo = circuit?.configTorneo as any;
-    if (configTorneo?.tipo === 'nacional' || configTorneo?.tipo === 'panamericano') {
-      const entries = await prisma.rankingEntry.findMany({
-        where: { circuitId, position: { not: null } },
-        include: { player: { include: { category: true } } },
-        orderBy: { position: 'asc' }
-      });
-      const ranking = entries
-        .filter((e: any) => e.player.dni !== 'FEBIU000' && e.player.active)
-        .map((e: any) => {
-          const setsJugados = e.setsWon + e.setsLost;
-          const promedio = setsJugados > 0 ? parseFloat((e.pointsFor / setsJugados).toFixed(2)) : 0;
-          const pctSets   = setsJugados > 0 ? parseFloat((e.setsWon / setsJugados * 100).toFixed(1)) : 0;
-          const totalTantos = e.pointsFor + e.pointsAgainst;
-          const pctTantos = totalTantos > 0 ? parseFloat((e.pointsFor / totalTantos * 100).toFixed(1)) : 0;
-          return {
-            posicion:    e.position,
-            playerId:    e.playerId,
-            firstName:   e.player.firstName,
-            lastName:    e.player.lastName,
-            club:        e.player.club ?? '',
-            pais:        e.player.pais ?? 'Uruguay',
-            categoria:   catNacional.get(e.playerId) ?? e.player.category.name,
-            puntos:      e.points,
-            setsGanados: e.setsWon,
-            setsJugados,
-            tantos:      e.pointsFor,
-            tantosContra: e.pointsAgainst,
-            promedio,
-            pctSets,
-            pctTantos,
-          };
-        });
-      res.json(ranking);
-      return;
-    }
-
-    const FASES = await getPhasesDeCircuito(circuitId);
-    const phaseIdList = Object.values(FASES).filter(Boolean) as number[];
-
-    // Jugadores inscriptos en este circuito
-    const circuitPlayers = await prisma.circuitPlayer.findMany({
-      where: { circuitId },
-      include: { player: { include: { category: true } } }
-    });
-    const players = circuitPlayers
-      .map((cp: any) => cp.player)
-      .filter((p: any) => p.dni !== 'FEBIU000' && p.active);
-
-    const allMatches = await prisma.match.findMany({
-      where: {
-        phaseId: { in: phaseIdList },
-        status: { in: ['finalizado', 'wo'] },
-      },
-      include: { result: true, sets: { orderBy: { setNumber: 'asc' } }, phase: true }
-    });
-
-    interface PlayerStats { puntos: number; setsGanados: number; setsJugados: number; tantos: number; tantosContra: number; }
-    const stats = new Map<number, PlayerStats>();
-    for (const player of players) {
-      stats.set(player.id, { puntos: 0, setsGanados: 0, setsJugados: 0, tantos: 0, tantosContra: 0 });
-    }
-
-    const addSetsAndTantos = (playerId: number | null | undefined, match: any, isPlayerA: boolean) => {
-      if (!playerId) return;
-      const s = stats.get(playerId);
-      if (!s || !match.result) return;
-      if (match.sets && match.sets.length > 0) {
-        let setsWon = 0, tantos = 0, tantosContra = 0;
-        for (const set of match.sets) {
-          const ptsFor     = isPlayerA ? set.pointsA : set.pointsB;
-          const ptsAgainst = isPlayerA ? set.pointsB : set.pointsA;
-          tantos += ptsFor;
-          tantosContra += ptsAgainst;
-          if (ptsFor > ptsAgainst) setsWon++;
-        }
-        s.setsGanados += setsWon;
-        s.setsJugados += match.sets.length;
-        s.tantos += tantos;
-        s.tantosContra += tantosContra;
-      } else {
-        const setsFor     = isPlayerA ? match.result.setsA    : match.result.setsB;
-        const setsAgainst = isPlayerA ? match.result.setsB    : match.result.setsA;
-        const tantosFor   = isPlayerA ? match.result.pointsA  : match.result.pointsB;
-        const tantosContra = isPlayerA ? match.result.pointsB : match.result.pointsA;
-        s.setsGanados += setsFor;
-        s.setsJugados += setsFor + setsAgainst;
-        s.tantos += tantosFor;
-        s.tantosContra += tantosContra ?? 0;
-      }
-    };
-
-    const addPts = (playerId: number | null | undefined, pts: number) => {
-      if (!playerId) return;
-      const s = stats.get(playerId);
-      if (s) s.puntos += pts;
-    };
-
-    // ── Series Clasificatorio y Segunda ───────────────────────────────
-    const serieMatches: Record<string, any[]> = {};
-    for (const match of allMatches) {
-      if (!match.serieId) continue;
-      if (!match.serieId.startsWith('clasif-serie-') && !match.serieId.startsWith('segunda-serie-')) continue;
-      if (!serieMatches[match.serieId]) serieMatches[match.serieId] = [];
-      serieMatches[match.serieId].push(match);
-    }
-
-    for (const matches of Object.values(serieMatches)) {
-      const roundBase = Math.min(...matches.map((m: any) => m.round));
-      const p3 = matches.find((m: any) => m.round === roundBase + 2);
-      const p4 = matches.find((m: any) => m.round === roundBase + 3);
-      const p5 = matches.find((m: any) => m.round === roundBase + 4);
-      // (los puntos de las series se calculan en services/puntosCircuito.ts)
-      void p3; void p4; void p5;
-      for (const match of matches) {
-        addSetsAndTantos(match.playerAId, match, true);
-        addSetsAndTantos(match.playerBId, match, false);
-      }
-    }
-
-    // ── Reducción y Repechaje: 0 puntos ───────────────────────────────
-    for (const match of allMatches) {
-      if (!match.serieId) continue;
-      if (!match.serieId.includes('reduccion') && !match.serieId.includes('repechaje')) continue;
-      addSetsAndTantos(match.playerAId, match, true);
-      addSetsAndTantos(match.playerBId, match, false);
-    }
-
-    // ── Formato nacional 2027: cruces 64→32 y 32→16 (los puntos salen de puntosCircuito.ts) ──
-    for (const match of allMatches) {
-      if (!match.serieId || !/^cruce(64|32)-\d+$/.test(match.serieId)) continue;
-      addSetsAndTantos(match.playerAId, match, true);
-      addSetsAndTantos(match.playerBId, match, false);
-    }
-
-    // ── Cruces Primera: 5/1 ───────────────────────────────────────────
-    for (const match of allMatches) {
-      if (match.phase.type !== 'primera') continue;
-      if (!match.result?.winnerId) continue;
-      const loserId = match.playerAId === match.result.winnerId ? match.playerBId : match.playerAId;
-      void loserId;
-      addSetsAndTantos(match.playerAId, match, true);
-      addSetsAndTantos(match.playerBId, match, false);
-    }
-
-    // ── Cruces Máster: 5/1, Final: 7/2 ───────────────────────────────
-    for (const match of allMatches) {
-      if (match.phase.type !== 'master') continue;
-      if (!match.result?.winnerId) continue;
-      const isFinal = match.serieId === 'master-final';
-      const loserId = match.playerAId === match.result.winnerId ? match.playerBId : match.playerAId;
-      void loserId; void isFinal;
-      addSetsAndTantos(match.playerAId, match, true);
-      addSetsAndTantos(match.playerBId, match, false);
-    }
-
-    // Puntos: calculo unico (resultados + puntos por espera). Ver services/puntosCircuito.ts
-    const puntosCalc = await calcularPuntosCircuito(circuitId);
-    if (puntosCalc) {
-      for (const [pid, v] of puntosCalc) { const st = stats.get(pid); if (st) { st.puntos = v.total; st.setsGanados += v.setsEspera; st.setsJugados += v.setsEspera; st.tantos += v.tantosEspera; } }
-    }
-
-    const ranking = players
-      .map((player: any) => {
-        const s = stats.get(player.id) ?? { puntos: 0, setsGanados: 0, setsJugados: 0, tantos: 0, tantosContra: 0 };
-        const promedio = s.setsJugados > 0 ? parseFloat((s.tantos / s.setsJugados).toFixed(2)) : 0;
-        const pctSets   = s.setsJugados > 0 ? parseFloat((s.setsGanados / s.setsJugados * 100).toFixed(1)) : 0;
-        const pctTantos = (s.tantos + s.tantosContra) > 0 ? parseFloat((s.tantos / (s.tantos + s.tantosContra) * 100).toFixed(1)) : 0;
-        return {
-          playerId: player.id,
-          firstName: player.firstName,
-          lastName: player.lastName,
-          club: player.club ?? '',
-          categoria: catNacional.get(player.id) ?? player.category.name,
-          puntos: s.puntos,
-          setsGanados: s.setsGanados,
-          setsJugados: s.setsJugados,
-          tantos: s.tantos,
-          tantosContra: s.tantosContra,
-          promedio,
-          pctSets,
-          pctTantos,
-        };
-      })
-      .sort((a: any, b: any) => sortAlternativa4(
-        { puntos: a.puntos, setsGanados: a.setsGanados, setsJugados: a.setsJugados, tantos: a.tantos, tantosContra: a.tantosContra },
-        { puntos: b.puntos, setsGanados: b.setsGanados, setsJugados: b.setsJugados, tantos: b.tantos, tantosContra: b.tantosContra }
-      ))
-      .map((player: any, index: any) => ({ ...player, posicion: index + 1 }));
-
     res.json(ranking);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -592,6 +420,24 @@ router.get('/final', async (req, res: Response) => {
 router.post('/guardar-final/:circuitId', authenticate, requireRole('admin'), async (req: AuthRequest, res: Response) => {
   try {
     const circuitId = parseInt(req.params.circuitId);
+
+    // Departamental (incluye formato nacional 2026-27): se guarda EXACTAMENTE el ranking que se ve en el menu
+    // y en la publicacion (calculo unico de services/rankingCircuito.ts).
+    const cfgGuardar = (await prisma.circuit.findUnique({ where: { id: circuitId }, select: { configTorneo: true } }))?.configTorneo as any;
+    if (cfgGuardar?.tipo !== 'nacional' && cfgGuardar?.tipo !== 'panamericano') {
+      const filas = await rankingCircuito(circuitId);
+      for (const f of filas) {
+        const datos = { position: f.posicion, points: f.puntos, setsWon: f.setsGanados, setsLost: f.setsPerdidos, pointsFor: f.tantos, pointsAgainst: f.tantosContra };
+        await prisma.rankingEntry.upsert({
+          where: { playerId_circuitId: { playerId: f.playerId, circuitId } },
+          create: { playerId: f.playerId, circuitId, matchesPlayed: 0, matchesWon: 0, ...datos },
+          update: datos,
+        });
+      }
+      res.json({ message: `Ranking guardado correctamente — ${filas.length} jugadores`, circuitId });
+      return;
+    }
+
     const FASES = await getPhasesDeCircuito(circuitId);
     const phaseIdList = Object.values(FASES).filter(Boolean) as number[];
 
@@ -964,6 +810,39 @@ router.post('/recalcular-stats/:circuitId', authenticate, requireRole('admin'), 
     }
 
     res.json({ ok: true, partidos: matches.length, jugadores: entries.length, sincronizados });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ── GET /api/rankings/consistencia ─────────────────────────────────────
+// Control de solo lectura: para cada circuito de los torneos activos compara el ranking calculado
+// (el que se ve en el menu y en la publicacion) con lo guardado en RankingEntry (que usan el acumulado y los cruces).
+// No modifica nada. Respuesta corta: por circuito, cuantos jugadores y cuantas diferencias (con las primeras 5).
+router.get('/consistencia', async (_req, res: Response) => {
+  try {
+    const circuitos = await prisma.circuit.findMany({
+      where: { tournament: { active: true } },
+      include: { tournament: { select: { name: true } } },
+      orderBy: { id: 'asc' },
+    });
+    const salida: any[] = [];
+    for (const c of circuitos) {
+      const filas = await rankingCircuito(c.id);
+      const guardadas = await prisma.rankingEntry.findMany({ where: { circuitId: c.id } });
+      const porJugador: Map<number, any> = new Map(guardadas.map((e: any) => [e.playerId, e]));
+      const diferencias: string[] = [];
+      for (const f of filas) {
+        const e = porJugador.get(f.playerId);
+        const nombre = `${f.player.lastName}, ${f.player.firstName}`;
+        if (!e) { diferencias.push(`${nombre}: sin fila guardada`); continue; }
+        if (e.points !== f.puntos || e.setsWon !== f.setsGanados || e.setsLost !== f.setsPerdidos || e.pointsFor !== f.tantos || e.pointsAgainst !== f.tantosContra) {
+          diferencias.push(`${nombre}: calculado ${f.puntos}p ${f.setsGanados}-${f.setsPerdidos} ${f.tantos}/${f.tantosContra} · guardado ${e.points}p ${e.setsWon}-${e.setsLost} ${e.pointsFor}/${e.pointsAgainst}`);
+        }
+      }
+      salida.push({ circuitId: c.id, torneo: c.tournament.name, circuito: c.name, jugadores: filas.length, diferencias: diferencias.length, ejemplos: diferencias.slice(0, 5) });
+    }
+    res.json(salida);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

@@ -449,3 +449,10 @@ Circuito 43 («CIRCUITOS FEBIU 2026-27», primer circuito, esquema `nacional-202
 - **Síntoma:** el menú «Ranking del circuito» (`GET /rankings/final`) y la publicación «Ranking del Circuito» (`GET /publicaciones/43/ranking`, que lee `RankingEntry`) mostraban distinto orden y distintos sets/tantos para quienes jugaron los cruces 64→32 y 32→16. Los puntos coincidían.
 - **Causa:** la rama departamental de `GET /rankings/final` y de `POST /rankings/guardar-final` no contaba los partidos `cruce64-N` / `cruce32-N` (formato nacional 2027) en sets/tantos. `sincronizarPuntosCircuito` sí, así que la publicación era la correcta.
 - **Fix:** ambas rutas suman sets y tantos de `cruce(64|32)-N`. La corrección Maximiliano González vs Poggi (ganó Poggi 3-1) ya estaba bien reflejada.
+
+## 30/11/2026 (noche, 2) — Ranking del circuito con un único cálculo
+- Regla pedida por la federación: menú, publicación y planillas siempre exactamente iguales, en todos los torneos.
+- Nuevo `services/rankingCircuito.ts`; lo usan `GET /rankings/final`, `GET /publicaciones/:id/ranking*` y `POST /rankings/guardar-final` (departamental). Se borró el cálculo duplicado de `/final`.
+- Desempate total: puesto inicial (antes el menú desempataba por orden de inscripción y la publicación por puesto).
+- La publicación departamental ya no lee los números guardados en `RankingEntry`: calcula en vivo igual que el menú.
+- Nuevo control `GET /rankings/consistencia` (público, solo lectura).
