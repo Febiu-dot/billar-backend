@@ -1,5 +1,5 @@
 # PROMPT MAESTRO FEBIU — SISTEMA INTEGRAL DE GESTIÓN DE TORNEOS
-## Última actualización: 13/10/2026 — v5.5
+## Última actualización: 30/11/2026 — v5.6
 
 ---
 
@@ -104,7 +104,7 @@ Necesito SIEMPRE:
 | `publicaciones.ts` | `/api/publicaciones` | Publicaciones gráficas |
 | `rankingAcumulado.ts` | `/api/acumulado` | Ranking acumulado entre circuitos |
 
-**Servicios (`src/services/`):** `rankingSerie.ts` — cálculo único del ranking de clasificados de series (ver REGLAS CRÍTICAS); `reportService.ts`, `socketService.ts`, `prisma.ts`.
+**Servicios (`src/services/`):** `rankingCircuito.ts` — cálculo único del ranking del circuito (menú, publicación y «Guardar ranking»); `puntosCircuito.ts` — puntos, sets y tantos por resultados y por espera; `rankingSerie.ts` — cálculo único del ranking de clasificados de series (ver REGLAS CRÍTICAS); `reportService.ts`, `socketService.ts`, `prisma.ts`.
 
 ---
 
@@ -290,7 +290,9 @@ Segunda bordeaux `#6B2737`+dorado `#D4AF37` está en los 4 mapas de paleta de `A
 - `POST /matches/reordenar-primera/:circuitId` — reubica a los clasificados de Segunda en los cruces de Primera (`primera-cruce-N`) según el ranking oficial. Sin `?aplicar=true` devuelve solo el plan `[{puesto, cruceNumero, rival, actual, oficial}]`; con `?aplicar=true` lo aplica en transacción. Solo admin. Guardas de seguridad: ver REGLAS CRÍTICAS.
 - `POST /matches/reparar-serie/:matchId` — corrige P3/P4 mal generados en una serie (`clasif-serie-N`/`segunda-serie-N`). Sin flags devuelve `{texto[], plan}`; `?aplicar=true` aplica; `descartarResultado` / `conservarResultado` (excluyentes) deciden qué pasa con el resultado ya cargado. 409 si ya existe P5. Solo admin.
 - `GET /publicaciones/:circuitId/ranking-segunda` — ranking de los 1° y 2° de las series de Segunda (`tipo: 'ranking-clasif'`, `destino` = `1ROS DE SERIE` / `2DOS DE SERIE`); marca parcial si faltan series y avisa empates totales.
-- `GET /rankings/final?circuitId=X` — para nacionales/panamericanos lee de RankingEntry (incluye `pais` del jugador)
+- `GET /rankings/final?circuitId=X` — ranking del circuito del menú. Sale de `services/rankingCircuito.ts` (igual que la publicación). Departamental (incluye formato nacional 2026-27): en vivo desde los partidos; nacional/panamericano viejo: `RankingEntry` por `position` (incluye `pais`).
+- `GET /rankings/consistencia` — (público, solo lectura) por cada circuito de torneos activos compara el ranking calculado con lo guardado en `RankingEntry`; tiene que dar `diferencias: 0` en todos.
+- `POST /rankings/guardar-final/:circuitId` — (admin) guarda en `RankingEntry` exactamente el ranking que se ve (departamental vía `rankingCircuito`).
 - `POST /rankings/recalcular-stats/:circuitId` — recalcula stats (filtra `nac-serie-*` para nacionales)
 - `DELETE /rankings/limpiar/:circuitId` — limpia rankings (**usar en vez de /reset**)
 - `GET /acumulado/:tournamentId` — ranking acumulado
