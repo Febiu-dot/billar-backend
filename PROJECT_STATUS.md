@@ -440,3 +440,7 @@ Circuito 43 («CIRCUITOS FEBIU 2026-27», primer circuito, esquema `nacional-202
 - **Series** (`services/puntosCircuito.ts`, `ausentesEnSerie`): el jugador que no se presentó a NINGUNO de sus partidos de la serie (todos perdidos por W.O., sin contar los del LIBRE) queda con 0 puntos de serie (antes recibía 2 como 4.º). Si jugó al menos un partido conserva los puntos de su puesto. En doble W.O., el que el juez hace avanzar cuenta como presente. Rige desde el circuito 43 (`PRIMER_CIRCUITO_AUSENTE_SERIE`); los anteriores no cambian.
 - **Cruces**: el que pierde por W.O. no suma el punto de presencia (0 en vez de 1); conserva los puntos de serie y de espera que ya tenía. (Ya estaba así en el cálculo; se deja documentado.)
 - Al arrancar el backend (`seed.ts`) se recalculan los puntos de los circuitos de torneos activos, así que el circuito 43 queda corregido con el deploy.
+
+## 30/11/2026 — Cierre del día
+- Sin cambios de backend hoy. Se usa `GET /publicaciones-publicas` (campos id, tournamentId, tipoFase, titulo, torneo, circuito, updatedAt) para mostrar el cruce final en la web.
+- Pendientes: Capolavoro mesa 1 (volver al código fijo UCcwqpq500pvilJonx6Ke5aQ) y mesa 2 sin canal propio; cargar teléfonos de sedes.
