@@ -1888,20 +1888,4 @@ router.post('/auto-assign', authenticate, requireRole('admin'), async (req: Auth
   res.json(match);
 });
 
-// CORRECCION UNICA (02/12/2026): circuito 43, serie 1, Osvaldo Gonzalez (1009) no se presento. Los partidos 4085 y 4314 quedaron como jugados; pasan a W.O.
-setTimeout(async () => {
-  try {
-    for (const id of [4085, 4314]) {
-      const m: any = await prisma.match.findUnique({ where: { id }, include: { result: true } });
-      if (!m?.result || m.playerAId !== 345 || m.playerBId !== 1009 || m.result.winnerId !== 345 || m.result.isWO) { console.log(`[correccion-gonzalez] partido ${id}: no coincide, no se toca`); continue; }
-      await prisma.setResult.deleteMany({ where: { matchId: id } });
-      await prisma.matchResult.update({ where: { matchId: id }, data: { isWO: true, woPlayerId: 1009 } });
-      await prisma.match.update({ where: { id }, data: { status: 'wo' } });
-      console.log(`[correccion-gonzalez] partido ${id} pasado a W.O.`);
-    }
-    const r = await sincronizarPuntosCircuito(43);
-    console.log(`[correccion-gonzalez] ranking sincronizado, cambios=${r.cambios}`);
-  } catch (e: any) { console.error('[correccion-gonzalez] fallo:', e.message); }
-}, 12000);
-
 export default router;
